@@ -47,12 +47,12 @@ test("text and binary families; rowversion stays unsupported", () => {
     "nvarchar",
     "text",
     "ntext",
-    "xml",
     "sysname",
   ])
     assert.equal(categorizeMssql(t), "text");
   for (const t of ["binary", "varbinary", "image"])
     assert.equal(categorizeMssql(t), "bytea");
+  assert.equal(categorizeMssql("xml"), "xml");
   assert.equal(categorizeMssql("rowversion"), "unsupported");
   assert.equal(categorizeMssql("geometry"), "unsupported");
 });

@@ -4,6 +4,17 @@ All notable changes to `seedcoherent` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] — 2026-12-27
+
+### Fixed
+
+- **SQL Server `xml` columns.** `xml` was folded into the `text` category and
+  filled with plain lorem text, which is not well-formed XML — it produced junk
+  and failed on a NOT NULL `xml` column with no default. `xml` now has its own
+  category and shares the Postgres well-formed-element generator (`src/infer.ts`);
+  the generated string is implicitly converted from the `nvarchar` literal on
+  insert, so no emit-layer change is needed (`src/sqlserver-introspect.ts`).
+
 ## [0.39.0] — 2026-11-20
 
 ### Added
