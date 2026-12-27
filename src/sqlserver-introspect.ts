@@ -49,9 +49,13 @@ export function categorizeMssql(dataType: string): string {
     case "nvarchar":
     case "text":
     case "ntext":
-    case "xml":
     case "sysname":
       return "text";
+    case "xml":
+      // Own category (not text): the shared `xml` generator emits a well-formed
+      // element, which SQL Server implicitly converts from the nvarchar literal.
+      // Plain lorem text is not valid XML and fails on a NOT NULL xml column.
+      return "xml";
     case "binary":
     case "varbinary":
     case "image":

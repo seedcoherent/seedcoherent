@@ -369,6 +369,26 @@ export const CASES: TypeCase[] = [
     },
   },
 
+  // ── XML ──────────────────────────────────────────────────────────────────
+  // Regression for the SQL Server xml fix: `xml` was folded into the `text`
+  // category and got plain lorem text, which is not well-formed XML and fails
+  // on a NOT NULL xml column. It now shares the Postgres `xml` generator.
+  // MySQL/SQLite have no native xml type, so they are excluded.
+  {
+    name: "doc_xml",
+    ddl: {
+      postgres: "xml NOT NULL",
+      sqlserver: "XML NOT NULL",
+    },
+    check: (vals) => {
+      for (const v of vals) {
+        const s = String(v);
+        assert.ok(s.length > 0, "doc_xml empty");
+        assert.match(s, /^<.*>$/s, `doc_xml not well-formed: ${s}`);
+      }
+    },
+  },
+
   // ── Native MySQL ENUM ───────────────────────────────────────────────────
   // Distinct introspection + generation path from a CHECK(IN) membership set —
   // the MySQL analogue of the Postgres-only native `mood` case above.
