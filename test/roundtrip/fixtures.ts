@@ -532,12 +532,18 @@ export const CASES: TypeCase[] = [
   },
   // ── Spatial ───────────────────────────────────────────────────────────
   // Postgres (PostGIS) coerces a bare WKT string on insert; MySQL requires the
-  // WKT wrapped in ST_GeomFromText with the column's SRID (src/mysql-emit.ts).
-  // A driver reads geometry back as hex EWKB, a Buffer, or a parsed object, so
-  // the checks only assert a non-null value landed (coerced defensively).
+  // WKT wrapped in ST_GeomFromText with the column's SRID (src/mysql-emit.ts);
+  // SQL Server wraps it as `<type>::STGeomFromText(wkt, srid)` (src/sqlserver-emit.ts).
+  // SQL Server columns are bare `geometry`/`geography` (no subtype), so only the
+  // plain-POINT cases map to sqlserver. A driver reads geometry back as hex EWKB, a
+  // Buffer, or a parsed object, so the checks only assert a non-null value landed.
   {
     name: "shape",
-    ddl: { postgres: "geometry NOT NULL", mysql: "GEOMETRY NOT NULL" },
+    ddl: {
+      postgres: "geometry NOT NULL",
+      mysql: "GEOMETRY NOT NULL",
+      sqlserver: "geometry NOT NULL",
+    },
     preamble: { postgres: "CREATE EXTENSION IF NOT EXISTS postgis" },
     check: (vals) => geometryPresent(vals, "shape"),
   },
@@ -546,6 +552,7 @@ export const CASES: TypeCase[] = [
     ddl: {
       postgres: "geography(Point,4326) NOT NULL",
       mysql: "POINT SRID 4326 NOT NULL",
+      sqlserver: "geography NOT NULL",
     },
     preamble: { postgres: "CREATE EXTENSION IF NOT EXISTS postgis" },
     check: (vals) => geometryPresent(vals, "place"),

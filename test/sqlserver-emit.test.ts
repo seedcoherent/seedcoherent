@@ -33,6 +33,19 @@ test("mssqlLiteral formats scalars, dates, binary, and uses N'' for strings", ()
   );
 });
 
+test("mssqlLiteral wraps geo WKT in <type>::STGeomFromText with a type-derived SRID", () => {
+  const geom = col("g", { udtName: "geometry", dataType: "geo" });
+  const geog = col("g", { udtName: "geography", dataType: "geo" });
+  assert.equal(
+    mssqlLiteral("POINT(1 2)", geom),
+    "geometry::STGeomFromText('POINT(1 2)', 0)",
+  );
+  assert.equal(
+    mssqlLiteral("POINT(1 2)", geog),
+    "geography::STGeomFromText('POINT(1 2)', 4326)",
+  );
+});
+
 test("toParam passes scalars/Date/Buffer through, serializes JSON", () => {
   assert.equal(toParam(null, textCol), null);
   const d = new Date();
@@ -168,6 +181,22 @@ test("MssqlSink batches a multi-row @pN INSERT inside a transaction", async () =
     "INSERT INTO [app].[tags] ([id], [c]) VALUES (@p1, @p2), (@p3, @p4)",
   );
   assert.deepEqual(insert.params, [1, "a", 2, "b"]);
+});
+
+test("MssqlSink wraps a geo column's bind placeholder in STGeomFromText", async () => {
+  const geom = col("g", { udtName: "geography", dataType: "geo" });
+  const t = table("places", { schema: "app", columns: [plainId, geom] });
+  const conn = new RecordingConn();
+  await runSink(conn, [
+    { table: t, columns: t.columns, rows: [{ id: 1, g: "POINT(1 2)" }] },
+  ]);
+  const insert = conn.calls.find((c) => c.sql.startsWith("INSERT"))!;
+  assert.equal(
+    insert.sql,
+    "INSERT INTO [app].[places] ([id], [g]) VALUES (@p1, geography::STGeomFromText(@p2, 4326))",
+  );
+  // The WKT string binds as a plain parameter; the SRID is inlined.
+  assert.deepEqual(insert.params, [1, "POINT(1 2)"]);
 });
 
 test("MssqlSink sets IDENTITY_INSERT in the insert batch and reseeds on finalize", async () => {

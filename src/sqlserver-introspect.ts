@@ -60,10 +60,18 @@ export function categorizeMssql(dataType: string): string {
     case "varbinary":
     case "image":
       return "bytea";
+    case "geometry":
+    case "geography":
+      // Spatial types. Shares the "geo" category with Postgres PostGIS and MySQL
+      // so the inference layer stays dialect-agnostic; the generator emits WKT and
+      // emit wraps it as `<type>::STGeomFromText(wkt, srid)`. SQL Server columns
+      // carry no subtype (always bare `geometry`/`geography`), so the WKT is a
+      // plain POINT and the SRID is derived from the type (geography → 4326).
+      return "geo";
     default:
-      // rowversion/timestamp (auto-generated), spatial, sql_variant, hierarchyid,
-      // and anything else we can't emit a valid literal for. Flag "unsupported"
-      // so generation NULLs/skips or errors clearly instead of guessing.
+      // rowversion/timestamp (auto-generated), sql_variant, hierarchyid, and
+      // anything else we can't emit a valid literal for. Flag "unsupported" so
+      // generation NULLs/skips or errors clearly instead of guessing.
       return "unsupported";
   }
 }
