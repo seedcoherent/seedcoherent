@@ -586,11 +586,14 @@ function wktGenerator(udtName: string, vary = false): Generator {
 
 /**
  * Per-row varied WKT for a bare SQL Server spatial column. A `geometry` column
- * varies across all common shapes (coords in [-90, 90], valid for SRID 0/4326 in
- * either axis order). A `geography` column is far pickier — polygon rings must
- * follow the left-hand rule and no edge may span a hemisphere — so it is limited
- * to point/line shapes built from a single base point plus small (±0.5°) deltas,
- * keeping every edge short and unambiguous. Polygons are excluded for geography.
+ * varies across point/line shapes plus a single-ring POLYGON (coords in
+ * [-90, 90], valid for SRID 0/4326 in either axis order); MULTIPOLYGON is left
+ * out because independently-drawn rings overlap, which SQL Server stores but then
+ * rejects as invalid on any spatial method. A `geography` column is pickier still
+ * — polygon rings must follow the left-hand rule and no edge may span a hemisphere
+ * — so it is limited to point/line shapes built from a single base point plus
+ * small (±0.5°) deltas, keeping every edge short and unambiguous, and excludes
+ * polygons entirely.
  */
 function variedWktGenerator(isGeography: boolean): Generator {
   const coord = (f: Faker) =>
@@ -626,6 +629,11 @@ function variedWktGenerator(isGeography: boolean): Generator {
     return (f) => f.helpers.arrayElement(shapes)(f);
   }
 
+  // A single POLYGON is a triangle from three distinct points — always a valid
+  // (simple, non-self-intersecting) instance. MULTIPOLYGON is excluded: its parts
+  // are drawn independently and would overlap, which SQL Server stores but then
+  // rejects as invalid on any spatial method (STGeometryType, STArea, …). The
+  // multi-point/line shapes stay valid even when their parts touch or cross.
   const shapes: Generator[] = [
     (f) => `POINT(${pt(f)})`,
     (f) => `LINESTRING(${ptList(f, f.number.int({ min: 2, max: 4 }))})`,
@@ -636,11 +644,6 @@ function variedWktGenerator(isGeography: boolean): Generator {
         () => `(${ptList(f, f.number.int({ min: 2, max: 4 }))})`,
       ).join(", ")})`,
     (f) => `POLYGON(${ring(f)})`,
-    (f) =>
-      `MULTIPOLYGON(${Array.from(
-        { length: f.number.int({ min: 1, max: 3 }) },
-        () => `(${ring(f)})`,
-      ).join(", ")})`,
   ];
   return (f) => f.helpers.arrayElement(shapes)(f);
 }

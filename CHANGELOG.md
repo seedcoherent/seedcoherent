@@ -22,11 +22,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Varied SQL Server spatial shapes.** SQL Server spatial columns are always bare
   `geometry`/`geography` (no declared subtype), so 0.41.0 only ever emitted a plain
   `POINT`. The generator now varies the shape per row: a `geometry` column draws
-  freely across `POINT`/`LINESTRING`/`POLYGON`/`MULTI*`, while a `geography` column
-  is restricted to always-valid point/line shapes built from short local edges
-  (polygons are excluded — geography's ring-orientation and smaller-than-a-hemisphere
-  rules reject arbitrary rings). Postgres and MySQL behavior is unchanged
-  (`src/infer.ts`, `src/types.ts`, `src/sqlserver-introspect.ts`).
+  across `POINT`/`LINESTRING`/`MULTIPOINT`/`MULTILINESTRING` and a single-ring
+  `POLYGON`, while a `geography` column is restricted to always-valid point/line
+  shapes built from short local edges. `MULTIPOLYGON` is excluded for `geometry`
+  (its independently-drawn rings overlap, which SQL Server stores but then rejects
+  as invalid on any spatial method) and polygons are excluded for `geography` (its
+  ring-orientation and smaller-than-a-hemisphere rules reject arbitrary rings).
+  Postgres and MySQL behavior is unchanged (`src/infer.ts`, `src/types.ts`,
+  `src/sqlserver-introspect.ts`).
 
 ## [0.41.0] — 2026-12-27
 
