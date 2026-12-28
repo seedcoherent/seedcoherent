@@ -1130,7 +1130,15 @@ reset afterward via `DBCC CHECKIDENT`; rows load as batched multi-row `INSERT`s
 `--on-conflict skip`/`update` render a `MERGE`. It has no native JSON, array,
 enum, composite, or range type (JSON lives in an `nvarchar` column), so those stay
 Postgres-only; `CHECK` constraints are honored for the numeric-range, length, and
-`IN (...)` membership shapes the parser recognizes, like MySQL and SQLite.
+`IN (...)` membership shapes the parser recognizes, like MySQL and SQLite. CLR
+types are covered too: `hierarchyid` columns get valid tree-path values (built via
+`hierarchyid::Parse`), `sql_variant` columns store a text value, and spatial
+columns — which are always bare `geometry`/`geography` with no declared subtype —
+get varied WKT shapes per row — point/line shapes and a single-ring polygon for
+`geometry`, and point/line shapes only for `geography` (whose ring-orientation and
+hemisphere rules reject arbitrary polygons). `MULTIPOLYGON` is skipped too: its
+independently-drawn rings overlap, which SQL Server stores but then rejects as
+invalid on any spatial method.
 
 SQLite is dynamically typed, so a column's category is inferred from its
 declared type: semantic names (`DATETIME`, `BOOLEAN`, `JSON`, `UUID`) are

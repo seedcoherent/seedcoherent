@@ -94,6 +94,24 @@ const SUB_DDL = `
   );
 `;
 
+// A third schema exercising the SQL Server CLR scalar types: a hierarchyid PK
+// (so live PK uniqueness is tested), a sql_variant column, and bare
+// geometry/geography columns (whose shapes the generator varies per row).
+const CLR = "sc_clr";
+
+const CLR_DROP = `
+  IF OBJECT_ID('${CLR}.tree','U') IS NOT NULL DROP TABLE ${CLR}.tree;
+`;
+
+const CLR_DDL = `
+  CREATE TABLE ${CLR}.tree (
+    node     HIERARCHYID NOT NULL PRIMARY KEY,
+    label    SQL_VARIANT NOT NULL,
+    geom     GEOMETRY NOT NULL,
+    geog     GEOGRAPHY NOT NULL
+  );
+`;
+
 before(async () => {
   if (!enabled) return;
   pool = await new mssql.ConnectionPool(mssqlConfig(url!)).connect();
@@ -112,10 +130,17 @@ before(async () => {
     .request()
     .batch(`IF SCHEMA_ID('${SUB}') IS NULL EXEC('CREATE SCHEMA ${SUB}')`);
   await pool.request().batch(SUB_DDL);
+
+  await pool.request().batch(CLR_DROP);
+  await pool
+    .request()
+    .batch(`IF SCHEMA_ID('${CLR}') IS NULL EXEC('CREATE SCHEMA ${CLR}')`);
+  await pool.request().batch(CLR_DDL);
 });
 
 after(async () => {
   if (!enabled || !pool) return;
+  await pool.request().batch(CLR_DROP);
   await pool.request().batch(SUB_DROP);
   await pool.request().batch(DROP);
   await pool.close();
@@ -300,6 +325,44 @@ test(
     await clear();
     await pool.request().batch(toSqlMssql(data));
     await assertValid(15, 40, 90);
+  },
+);
+
+test(
+  "inserts hierarchyid, sql_variant, and varied spatial columns into a live DB",
+  { skip: !enabled },
+  async () => {
+    await conn.query(`DELETE FROM ${CLR}.tree`);
+    const schema = await introspectMssql(conn, [CLR]);
+    assert.equal(schema.tables.size, 1);
+
+    const { order, cyclic } = topoSort(schema);
+    const n = 50;
+    const data = buildData(schema, order, cyclic, {
+      rows: { [`${CLR}.tree`]: n },
+      seed: 13,
+    });
+    const inserted = await insertDataMssql(conn, data);
+    assert.equal(inserted, n);
+
+    // Row count and hierarchyid PK uniqueness held on a live insert.
+    assert.equal(await count(`SELECT count(*) n FROM ${CLR}.tree`), n);
+    assert.equal(
+      await count(`SELECT count(*)-count(DISTINCT node) n FROM ${CLR}.tree`),
+      0,
+    );
+    // The CLR spatial values parse: STAsText() succeeds only on valid geometry.
+    assert.equal(
+      await count(
+        `SELECT count(*) n FROM ${CLR}.tree WHERE geom.STAsText() IS NULL OR geog.STAsText() IS NULL`,
+      ),
+      0,
+    );
+    // More than one spatial shape kind was generated for the geometry column.
+    const kinds = await count(
+      `SELECT count(DISTINCT geom.STGeometryType()) n FROM ${CLR}.tree`,
+    );
+    assert.ok(kinds > 1, `expected varied geometry shapes, got ${kinds}`);
   },
 );
 

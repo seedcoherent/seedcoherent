@@ -124,6 +124,61 @@ test("geometry/geography column yields a WKT POINT in lon/lat range", () => {
   }
 });
 
+test("sql_variant column (dataType text) yields a non-empty string", () => {
+  const v = gen(col("payload", { udtName: "sql_variant", dataType: "text" }));
+  assert.equal(typeof v, "string");
+  assert.ok((v as string).length > 0);
+});
+
+test("hierarchyid column yields a valid path string", () => {
+  const c = col("node", { udtName: "hierarchyid", dataType: "hierarchyid" });
+  const t = table("t", { columns: [c] });
+  const g = inferGenerator(t, c, {});
+  const f = faker();
+  const seen = new Set<string>();
+  for (let i = 0; i < 200; i++) {
+    const v = g(f) as string;
+    assert.match(v, /^\/(\d+\/)*$/, `not a hierarchyid path: ${v}`);
+    seen.add(v);
+  }
+  // Root path is reachable, and the domain is wide enough to produce many values.
+  assert.ok(seen.has("/") || seen.size > 1);
+  assert.ok(seen.size > 50, `too few distinct paths: ${seen.size}`);
+});
+
+test("varyGeoShapes geometry column produces more than one WKT shape", () => {
+  const c = col("geom", {
+    udtName: "geometry",
+    dataType: "geo",
+    varyGeoShapes: true,
+  });
+  const t = table("t", { columns: [c] });
+  const g = inferGenerator(t, c, {});
+  const f = faker();
+  const kinds = new Set<string>();
+  for (let i = 0; i < 100; i++) {
+    const v = g(f) as string;
+    kinds.add((v.match(/^[A-Z]+/) ?? [""])[0]);
+  }
+  assert.ok(kinds.size > 1, `expected varied shapes, got: ${[...kinds]}`);
+});
+
+test("varyGeoShapes geography column never yields a polygon", () => {
+  const c = col("place", {
+    udtName: "geography",
+    dataType: "geo",
+    varyGeoShapes: true,
+  });
+  const t = table("t", { columns: [c] });
+  const g = inferGenerator(t, c, {});
+  const f = faker();
+  for (let i = 0; i < 300; i++) {
+    const v = g(f) as string;
+    assert.doesNotMatch(v, /POLYGON/, `geography polygon generated: ${v}`);
+    assert.match(v, /^(POINT|LINESTRING|MULTIPOINT|MULTILINESTRING)\(/);
+  }
+});
+
 test("pg_lsn column yields two hex halves joined by a slash", () => {
   const v = gen(col("wal_pos", { udtName: "pg_lsn" })) as string;
   assert.match(v, /^[0-9A-F]{8}\/[0-9A-F]{8}$/);
