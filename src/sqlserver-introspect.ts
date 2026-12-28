@@ -65,13 +65,24 @@ export function categorizeMssql(dataType: string): string {
       // Spatial types. Shares the "geo" category with Postgres PostGIS and MySQL
       // so the inference layer stays dialect-agnostic; the generator emits WKT and
       // emit wraps it as `<type>::STGeomFromText(wkt, srid)`. SQL Server columns
-      // carry no subtype (always bare `geometry`/`geography`), so the WKT is a
-      // plain POINT and the SRID is derived from the type (geography → 4326).
+      // carry no subtype (always bare `geometry`/`geography`); the SRID is derived
+      // from the type (geography → 4326) and the generator varies the WKT shape
+      // (see `varyGeoShapes` below) rather than always emitting a plain POINT.
       return "geo";
+    case "sql_variant":
+      // Holds any scalar base type. We store an nvarchar value (its base type then
+      // becomes nvarchar), so it generates like ordinary `text`; the mssql driver
+      // binds the string straight through.
+      return "text";
+    case "hierarchyid":
+      // CLR tree-path type. Own category: the generator emits a path string like
+      // `/1/2/` and emit wraps it as `hierarchyid::Parse(...)` (a bare string
+      // literal won't coerce to hierarchyid).
+      return "hierarchyid";
     default:
-      // rowversion/timestamp (auto-generated), sql_variant, hierarchyid, and
-      // anything else we can't emit a valid literal for. Flag "unsupported" so
-      // generation NULLs/skips or errors clearly instead of guessing.
+      // rowversion/timestamp (auto-generated) and anything else we can't emit a
+      // valid literal for. Flag "unsupported" so generation NULLs/skips or errors
+      // clearly instead of guessing.
       return "unsupported";
   }
 }
@@ -319,6 +330,9 @@ export async function introspectMssql(
       enumValues: null,
       numericPrecision: dataType === "decimal" ? toNum(row.precision) : null,
       numericScale: dataType === "decimal" ? toNum(row.scale) : null,
+      // SQL Server spatial columns are bare (no subtype), so the generator can
+      // safely vary the WKT shape per row instead of only emitting a POINT.
+      varyGeoShapes: dataType === "geo" ? true : undefined,
     };
     table.columns.push(col);
   }

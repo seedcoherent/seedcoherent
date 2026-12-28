@@ -49,6 +49,11 @@ export function mssqlLiteral(v: unknown, col: ColumnInfo): string {
     // geometry/geography CLR value — a plain nvarchar literal will not coerce.
     return `${geomType(col)}::STGeomFromText('${escapeString(String(v))}', ${geomSrid(col)})`;
   }
+  if (col.dataType === "hierarchyid") {
+    // The generator produces a path string ("/1/2/"); build it into a
+    // hierarchyid CLR value — a bare nvarchar literal will not coerce.
+    return `hierarchyid::Parse('${escapeString(String(v))}')`;
+  }
   if (typeof v === "boolean") return v ? "1" : "0";
   if (typeof v === "number") return String(v);
   if (typeof v === "bigint") return String(v);
@@ -283,10 +288,13 @@ export class MssqlSink implements RowSink {
       const ph = cols.map((c) => {
         params.push(toParam(row[c.name], c));
         // A geo column binds its WKT string, then wraps it into a geometry/
-        // geography CLR value with the type's SRID; everything else binds plain.
-        return c.dataType === "geo"
-          ? `${geomType(c)}::STGeomFromText(@p${params.length}, ${geomSrid(c)})`
-          : `@p${params.length}`;
+        // geography CLR value with the type's SRID; a hierarchyid binds its path
+        // string and wraps it via Parse; everything else binds plain.
+        if (c.dataType === "geo")
+          return `${geomType(c)}::STGeomFromText(@p${params.length}, ${geomSrid(c)})`;
+        if (c.dataType === "hierarchyid")
+          return `hierarchyid::Parse(@p${params.length})`;
+        return `@p${params.length}`;
       });
       return `(${ph.join(", ")})`;
     });

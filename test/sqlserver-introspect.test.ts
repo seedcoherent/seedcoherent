@@ -56,11 +56,11 @@ test("text and binary families; rowversion stays unsupported", () => {
   assert.equal(categorizeMssql("rowversion"), "unsupported");
 });
 
-test("spatial types are geo; sql_variant/hierarchyid stay unsupported", () => {
+test("spatial types are geo; sql_variant is text; hierarchyid is its own category", () => {
   assert.equal(categorizeMssql("geometry"), "geo");
   assert.equal(categorizeMssql("geography"), "geo");
-  assert.equal(categorizeMssql("sql_variant"), "unsupported");
-  assert.equal(categorizeMssql("hierarchyid"), "unsupported");
+  assert.equal(categorizeMssql("sql_variant"), "text");
+  assert.equal(categorizeMssql("hierarchyid"), "hierarchyid");
 });
 
 test("normalizeMssqlCheck rewrites brackets, strips N'' introducers, rewrites IN-lists", () => {

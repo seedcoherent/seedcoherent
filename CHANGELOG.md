@@ -4,6 +4,30 @@ All notable changes to `seedcoherent` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] — 2026-12-27
+
+### Added
+
+- **SQL Server `hierarchyid` and `sql_variant`.** The last two commonly-used SQL
+  Server scalar types that were flagged `unsupported` (NULL'd, or rejected on a
+  NOT NULL column) are now filled (`src/sqlserver-introspect.ts`, `src/infer.ts`,
+  `src/sqlserver-emit.ts`).
+  - `hierarchyid` gets its own category and a generator that emits valid tree-path
+    strings (`/`, `/1/`, `/3/12/`). Emit wraps them as `hierarchyid::Parse(...)` in
+    both the live load and the `--out`/`--print` script — a bare `nvarchar` literal
+    will not coerce. The wide path domain lets the existing unique-retry loop keep
+    `hierarchyid` primary keys distinct with no special-casing.
+  - `sql_variant` is filled as `text`: the generated string binds as `nvarchar`,
+    which `sql_variant` stores as its base type. No emit change needed.
+- **Varied SQL Server spatial shapes.** SQL Server spatial columns are always bare
+  `geometry`/`geography` (no declared subtype), so 0.41.0 only ever emitted a plain
+  `POINT`. The generator now varies the shape per row: a `geometry` column draws
+  freely across `POINT`/`LINESTRING`/`POLYGON`/`MULTI*`, while a `geography` column
+  is restricted to always-valid point/line shapes built from short local edges
+  (polygons are excluded — geography's ring-orientation and smaller-than-a-hemisphere
+  rules reject arbitrary rings). Postgres and MySQL behavior is unchanged
+  (`src/infer.ts`, `src/types.ts`, `src/sqlserver-introspect.ts`).
+
 ## [0.41.0] — 2026-12-27
 
 ### Added

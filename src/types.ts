@@ -65,6 +65,14 @@ export interface ColumnInfo {
    * dialects/servers that don't expose it (defaults to SRID 0 on emit).
    */
   srid?: number | null;
+  /**
+   * For SQL Server spatial columns, which carry no subtype (always bare
+   * `geometry`/`geography`), vary the generated WKT shape per row (LINESTRING,
+   * POLYGON, …) instead of only emitting a POINT. Set only by the SQL Server
+   * introspector; Postgres/MySQL leave it undefined and keep their udtName-driven
+   * shape (a bare column stays a POINT).
+   */
+  varyGeoShapes?: boolean;
 }
 
 export interface ForeignKey {

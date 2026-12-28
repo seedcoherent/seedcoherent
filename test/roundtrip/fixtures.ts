@@ -534,9 +534,11 @@ export const CASES: TypeCase[] = [
   // Postgres (PostGIS) coerces a bare WKT string on insert; MySQL requires the
   // WKT wrapped in ST_GeomFromText with the column's SRID (src/mysql-emit.ts);
   // SQL Server wraps it as `<type>::STGeomFromText(wkt, srid)` (src/sqlserver-emit.ts).
-  // SQL Server columns are bare `geometry`/`geography` (no subtype), so only the
-  // plain-POINT cases map to sqlserver. A driver reads geometry back as hex EWKB, a
-  // Buffer, or a parsed object, so the checks only assert a non-null value landed.
+  // SQL Server columns are bare `geometry`/`geography` (no subtype); the generator
+  // varies the WKT shape per row (geometry freely, geography limited to always-valid
+  // point/line shapes), so these cases exercise that variety against a live server.
+  // A driver reads geometry back as hex EWKB, a Buffer, or a parsed object, so the
+  // checks only assert a non-null value landed.
   {
     name: "shape",
     ddl: {
@@ -571,6 +573,29 @@ export const CASES: TypeCase[] = [
     name: "mix",
     ddl: { mysql: "GEOMETRYCOLLECTION NOT NULL" },
     check: (vals) => geometryPresent(vals, "mix"),
+  },
+  // ── SQL Server CLR scalar types ─────────────────────────────────────────
+  // hierarchyid: the generator emits path strings wrapped as hierarchyid::Parse.
+  // The driver reads the value back as its canonical string ("/1/2/") or bytes;
+  // assert a non-null value landed and, when a string, that it's a valid path.
+  {
+    name: "node",
+    ddl: { sqlserver: "hierarchyid NOT NULL" },
+    check: (vals) => {
+      for (const v of vals) {
+        assert.ok(v !== null && v !== undefined, "node: null hierarchyid");
+        if (typeof v === "string") assert.match(v, /^\/(\d+\/)*$/);
+      }
+    },
+  },
+  // sql_variant: generated as text; stored with an nvarchar base type.
+  {
+    name: "variant",
+    ddl: { sqlserver: "sql_variant NOT NULL" },
+    check: (vals) => {
+      for (const v of vals)
+        assert.ok(v !== null && v !== undefined, "variant: null sql_variant");
+    },
   },
 ];
 

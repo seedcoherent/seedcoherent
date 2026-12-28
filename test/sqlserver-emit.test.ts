@@ -46,6 +46,13 @@ test("mssqlLiteral wraps geo WKT in <type>::STGeomFromText with a type-derived S
   );
 });
 
+test("mssqlLiteral wraps a hierarchyid path in hierarchyid::Parse", () => {
+  const node = col("n", { udtName: "hierarchyid", dataType: "hierarchyid" });
+  assert.equal(mssqlLiteral("/1/2/", node), "hierarchyid::Parse('/1/2/')");
+  assert.equal(mssqlLiteral("/", node), "hierarchyid::Parse('/')");
+  assert.equal(mssqlLiteral(null, node), "NULL");
+});
+
 test("toParam passes scalars/Date/Buffer through, serializes JSON", () => {
   assert.equal(toParam(null, textCol), null);
   const d = new Date();
@@ -197,6 +204,21 @@ test("MssqlSink wraps a geo column's bind placeholder in STGeomFromText", async 
   );
   // The WKT string binds as a plain parameter; the SRID is inlined.
   assert.deepEqual(insert.params, [1, "POINT(1 2)"]);
+});
+
+test("MssqlSink wraps a hierarchyid column's bind placeholder in Parse", async () => {
+  const node = col("n", { udtName: "hierarchyid", dataType: "hierarchyid" });
+  const t = table("tree", { schema: "app", columns: [plainId, node] });
+  const conn = new RecordingConn();
+  await runSink(conn, [
+    { table: t, columns: t.columns, rows: [{ id: 1, n: "/1/2/" }] },
+  ]);
+  const insert = conn.calls.find((c) => c.sql.startsWith("INSERT"))!;
+  assert.equal(
+    insert.sql,
+    "INSERT INTO [app].[tree] ([id], [n]) VALUES (@p1, hierarchyid::Parse(@p2))",
+  );
+  assert.deepEqual(insert.params, [1, "/1/2/"]);
 });
 
 test("MssqlSink sets IDENTITY_INSERT in the insert batch and reseeds on finalize", async () => {

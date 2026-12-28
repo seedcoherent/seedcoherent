@@ -330,7 +330,14 @@ function generatorForType(col: ColumnInfo): Generator {
       // Spatial types, as a WKT literal. Postgres PostGIS (geometry/geography)
       // coerces WKT via its text-input cast; MySQL emit wraps it in
       // ST_GeomFromText. The specific udtName picks the shape; see wktGenerator.
-      return wktGenerator(col.udtName);
+      // SQL Server columns are bare (no subtype) but set `varyGeoShapes` so the
+      // generator emits assorted shapes rather than only a POINT.
+      return wktGenerator(col.udtName, col.varyGeoShapes ?? false);
+    case "hierarchyid":
+      // SQL Server tree-path type, as a path string (e.g. "/1/2/"); emit wraps it
+      // as hierarchyid::Parse(...). Only the SQL Server introspector emits this
+      // category, so it's a no-op elsewhere.
+      return hierarchyidGenerator();
     case "pg_lsn":
       // A log sequence number: two 32-bit hex halves joined by '/', e.g.
       // "16B3C4D8/0A1F2E00". Postgres parses this textual form directly.
@@ -519,10 +526,18 @@ function geometricGenerator(udtName: string): Generator {
  * `geometry`/`geography`). Both coordinates are drawn from [-90, 90]: valid as
  * cartesian (SRID 0) and valid as lat/long for SRID 4326 in *either* axis
  * order, so the one literal inserts cleanly without knowing the column's SRID
- * or axis convention. A bare `geometry`/`geography` column gets a POINT, the
- * simplest always-valid geometry.
+ * or axis convention.
+ *
+ * When `vary` is false (Postgres, MySQL, the default), a bare
+ * `geometry`/`geography` column gets a POINT — the simplest always-valid
+ * geometry — and a shape-named udtName gets that shape. When `vary` is true
+ * (SQL Server, whose columns are bare and carry no subtype) the shape is chosen
+ * per row from a type-safe set: a `geometry` column varies freely, while a
+ * `geography` column is restricted to shapes that are always valid regardless of
+ * ring orientation and uses short local edges (base point ± small delta) so no
+ * segment approaches a hemisphere.
  */
-function wktGenerator(udtName: string): Generator {
+function wktGenerator(udtName: string, vary = false): Generator {
   const coord = (f: Faker) =>
     f.number.float({ min: -90, max: 90, fractionDigits: 6 });
   const pt = (f: Faker) => `${coord(f)} ${coord(f)}`;
@@ -536,6 +551,9 @@ function wktGenerator(udtName: string): Generator {
   const lineString = (f: Faker) =>
     `LINESTRING(${ptList(f, f.number.int({ min: 2, max: 4 }))})`;
   const polygon = (f: Faker) => `POLYGON(${ring(f)})`;
+
+  if (vary) return variedWktGenerator(udtName.toLowerCase() === "geography");
+
   switch (udtName.toLowerCase()) {
     case "linestring":
       return lineString;
@@ -564,6 +582,83 @@ function wktGenerator(udtName: string): Generator {
       // point, geometry, geography — a plain POINT.
       return (f) => `POINT(${pt(f)})`;
   }
+}
+
+/**
+ * Per-row varied WKT for a bare SQL Server spatial column. A `geometry` column
+ * varies across all common shapes (coords in [-90, 90], valid for SRID 0/4326 in
+ * either axis order). A `geography` column is far pickier — polygon rings must
+ * follow the left-hand rule and no edge may span a hemisphere — so it is limited
+ * to point/line shapes built from a single base point plus small (±0.5°) deltas,
+ * keeping every edge short and unambiguous. Polygons are excluded for geography.
+ */
+function variedWktGenerator(isGeography: boolean): Generator {
+  const coord = (f: Faker) =>
+    f.number.float({ min: -90, max: 90, fractionDigits: 6 });
+  const pt = (f: Faker) => `${coord(f)} ${coord(f)}`;
+  const ptList = (f: Faker, n: number) =>
+    Array.from({ length: n }, () => pt(f)).join(", ");
+  const ring = (f: Faker) => {
+    const pts = Array.from({ length: 3 }, () => pt(f));
+    return `(${[...pts, pts[0]].join(", ")})`;
+  };
+
+  if (isGeography) {
+    // Short local edges around one base point: delta kept well under a degree.
+    const base = (f: Faker): [number, number] => [coord(f), coord(f)];
+    const near = (f: Faker, [x, y]: [number, number]) =>
+      `${(x + f.number.float({ min: -0.5, max: 0.5, fractionDigits: 6 })).toFixed(6)} ` +
+      `${(y + f.number.float({ min: -0.5, max: 0.5, fractionDigits: 6 })).toFixed(6)}`;
+    const localList = (f: Faker, b: [number, number], n: number) =>
+      Array.from({ length: n }, () => near(f, b)).join(", ");
+    const shapes: Generator[] = [
+      (f) => `POINT(${pt(f)})`,
+      (f) =>
+        `LINESTRING(${localList(f, base(f), f.number.int({ min: 2, max: 4 }))})`,
+      (f) =>
+        `MULTIPOINT(${localList(f, base(f), f.number.int({ min: 2, max: 4 }))})`,
+      (f) =>
+        `MULTILINESTRING(${Array.from(
+          { length: f.number.int({ min: 1, max: 3 }) },
+          () => `(${localList(f, base(f), f.number.int({ min: 2, max: 4 }))})`,
+        ).join(", ")})`,
+    ];
+    return (f) => f.helpers.arrayElement(shapes)(f);
+  }
+
+  const shapes: Generator[] = [
+    (f) => `POINT(${pt(f)})`,
+    (f) => `LINESTRING(${ptList(f, f.number.int({ min: 2, max: 4 }))})`,
+    (f) => `MULTIPOINT(${ptList(f, f.number.int({ min: 2, max: 4 }))})`,
+    (f) =>
+      `MULTILINESTRING(${Array.from(
+        { length: f.number.int({ min: 1, max: 3 }) },
+        () => `(${ptList(f, f.number.int({ min: 2, max: 4 }))})`,
+      ).join(", ")})`,
+    (f) => `POLYGON(${ring(f)})`,
+    (f) =>
+      `MULTIPOLYGON(${Array.from(
+        { length: f.number.int({ min: 1, max: 3 }) },
+        () => `(${ring(f)})`,
+      ).join(", ")})`,
+  ];
+  return (f) => f.helpers.arrayElement(shapes)(f);
+}
+
+/**
+ * SQL Server `hierarchyid` path string, e.g. "/", "/1/", "/3/12/". Depth 0–3
+ * with wide integer labels gives a large domain so PK/UNIQUE de-duplication (the
+ * generic retry loop in generate.ts) rarely collides. Emit wraps the string as
+ * `hierarchyid::Parse(...)`; a bare string literal won't coerce.
+ */
+function hierarchyidGenerator(): Generator {
+  return (f) => {
+    const depth = f.number.int({ min: 0, max: 3 });
+    const labels = Array.from({ length: depth }, () =>
+      f.number.int({ min: 0, max: 1_000_000 }),
+    );
+    return `/${labels.map((n) => `${n}/`).join("")}`;
+  };
 }
 
 /** Minimal ColumnInfo so a nested type (array element, composite field) can reuse generatorForType. */

@@ -32,6 +32,7 @@ export function col(name: string, opts: ColOpts = {}): ColumnInfo {
     numericPrecision: opts.numericPrecision ?? null,
     numericScale: opts.numericScale ?? null,
     srid: opts.srid,
+    varyGeoShapes: opts.varyGeoShapes,
   };
 }
 
