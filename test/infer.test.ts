@@ -57,6 +57,35 @@ test("enum column always draws from its labels, ignoring the name", () => {
   }
 });
 
+test("MySQL SET column yields a comma-joined subset of its members", () => {
+  const members = ["admin", "member", "guest"];
+  const c = col("roles", {
+    udtName: "set",
+    dataType: "enum",
+    enumValues: members,
+  });
+  const t = table("t", { columns: [c] });
+  const g = inferGenerator(t, c, {});
+  let sawEmpty = false;
+  let sawMulti = false;
+  for (let seed = 0; seed < 100; seed++) {
+    const f = new Faker({ locale: [en] });
+    f.seed(seed);
+    const v = g(f) as string;
+    assert.equal(typeof v, "string");
+    const parts = v === "" ? [] : v.split(",");
+    // Every token is a declared member, with no duplicates.
+    assert.deepEqual(parts, [...new Set(parts)]);
+    for (const p of parts) assert.ok(members.includes(p), `bad member: ${p}`);
+    if (parts.length === 0) sawEmpty = true;
+    if (parts.length > 1) sawMulti = true;
+  }
+  // The subset generator must actually exercise empty and multi-member cases,
+  // which single-member ENUM handling never would.
+  assert.ok(sawEmpty, "expected at least one empty SET value");
+  assert.ok(sawMulti, "expected at least one multi-member SET value");
+});
+
 test("name heuristic is skipped when the column type is incompatible", () => {
   // "phone" would yield a string, but an integer column must get a number.
   const v = gen(col("phone", { udtName: "int4" }));

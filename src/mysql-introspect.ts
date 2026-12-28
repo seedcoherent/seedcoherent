@@ -21,6 +21,9 @@ export function categorizeMysql(
   columnType: string,
   enumValues: string[] | null,
 ): string {
+  // Both ENUM and SET carry labels (parseEnumValues matches either), so both
+  // land in the "enum" category; udtName ("enum" vs "set") drives SET's
+  // subset generation downstream in infer.ts.
   if (enumValues) return "enum";
   switch (dataType.toLowerCase()) {
     case "tinyint":
@@ -64,7 +67,6 @@ export function categorizeMysql(
     case "tinytext":
     case "mediumtext":
     case "longtext":
-    case "set":
       return "text";
     case "geometry":
     case "point":

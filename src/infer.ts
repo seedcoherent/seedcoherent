@@ -253,6 +253,19 @@ function generatorForType(col: ColumnInfo): Generator {
   const max = col.maxLength ?? undefined;
   switch (col.dataType) {
     case "enum":
+      // MySQL SET holds a comma-joined subset of zero-or-more declared members
+      // (""/"a"/"a,c"/...), unlike ENUM which holds exactly one. Both share the
+      // "enum" category and populate enumValues; udtName discriminates, same as
+      // geo columns use udtName for WKT shape.
+      if (col.udtName?.toLowerCase() === "set") {
+        const members = col.enumValues!;
+        // min: 0 so the empty set (a valid SET value) can occur; faker's
+        // default would never emit it (it draws 1..N).
+        return (f) =>
+          f.helpers
+            .arrayElements(members, { min: 0, max: members.length })
+            .join(",");
+      }
       return (f) => f.helpers.arrayElement(col.enumValues!);
     case "boolean":
       return (f) => f.datatype.boolean();
@@ -911,7 +924,13 @@ function distributedValueGenerator(
     values = []; // valueSampler supplies its own values for the weighted spec
   } else if (override && typeof override === "object" && "values" in override) {
     values = override.values;
-  } else if (col.dataType === "enum" && col.enumValues) {
+  } else if (
+    col.dataType === "enum" &&
+    col.udtName?.toLowerCase() !== "set" &&
+    col.enumValues
+  ) {
+    // SET is excluded: sampling a single member from a distribution would be
+    // semantically wrong. It falls through to the subset generator instead.
     values = col.enumValues;
   } else if (check?.in && check.in.length > 0) {
     values = check.in;

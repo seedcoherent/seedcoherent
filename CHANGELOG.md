@@ -4,6 +4,22 @@ All notable changes to `seedcoherent` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.0] — 2026-12-28
+
+### Fixed
+
+- **MySQL `SET` columns now emit a member subset, not a single value.** A `SET`
+  column was mis-generated as if it were an `ENUM` (one member per row), because
+  `parseEnumValues` matches both `enum(...)` and `set(...)`, so a SET column got
+  non-null `enumValues` and was categorized `enum`. It now generates a
+  comma-joined subset of zero-or-more declared members (`""`, `"a"`, `"a,c"`,
+  `"a,b,c"`) — the actual `SET` semantics. The fix keeps the shared `enum`
+  category and discriminates on `udtName === "set"` at generation time, the same
+  pattern geo columns use for shape, so no emit change and no new category were
+  needed, and the DDL-file path benefits for free (`src/infer.ts`,
+  `src/mysql-introspect.ts`). A column with a `--distribution` is excluded from
+  single-member sampling and falls through to the subset generator.
+
 ## [0.42.0] — 2026-12-27
 
 ### Added

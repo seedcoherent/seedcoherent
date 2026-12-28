@@ -2,8 +2,8 @@
  * End-to-end test against a real MySQL. Opt-in: skipped unless MYSQL_URL is set.
  * It provisions an isolated database, runs the full introspect → sort → generate
  * → insert pipeline, and verifies referential integrity, uniqueness, and the
- * MySQL-specific column shapes (AUTO_INCREMENT, ENUM, tinyint(1) booleans, JSON,
- * and 8.0.16+ CHECK constraints) directly in the database.
+ * MySQL-specific column shapes (AUTO_INCREMENT, ENUM, SET, tinyint(1) booleans,
+ * JSON, and 8.0.16+ CHECK constraints) directly in the database.
  *
  *   docker run -d --name my -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8
  *   MYSQL_URL=mysql://root:root@localhost:3306/ npm test
@@ -37,6 +37,10 @@ const DDL = `
     -- the type: exercises MySQL IN-list CHECK parsing, distinct from the ENUM above.
     tier       VARCHAR(16) NOT NULL,
     is_active  TINYINT(1) NOT NULL,
+    -- SET holds a comma-joined subset of its members; MySQL rejects any insert
+    -- containing an undeclared member, so a successful insert plus the explicit
+    -- subset check below prove SET generation emits valid values.
+    tags       SET('vip','beta','internal') NOT NULL,
     prefs      JSON,
     created_at DATETIME NOT NULL,
     CONSTRAINT chk_tier CHECK (tier IN ('free','pro','enterprise'))
@@ -128,6 +132,13 @@ async function assertValid(users: number, orders: number, items: number) {
     await count("SELECT count(*) n FROM users WHERE is_active NOT IN (0,1)"),
     0,
   );
+  // SET: every stored value is a comma-joined subset of the declared members.
+  // Each member maps to a bit, so a value outside the set would need a bit
+  // beyond the three declared ones — i.e. (tags+0) must be < 2^3.
+  assert.equal(
+    await count("SELECT count(*) n FROM users WHERE (tags + 0) >= 8"),
+    0,
+  );
   assert.equal(
     await count(
       "SELECT count(*) n FROM orders WHERE status NOT IN ('pending','paid','shipped')",
@@ -216,7 +227,7 @@ test(
     // Explicit AUTO_INCREMENT ids were inserted; MySQL advances its counter on its
     // own, so a subsequent DB-assigned insert must not collide with the seeded ids.
     const [res] = await raw.query(
-      "INSERT INTO users (email, full_name, role, tier, is_active, created_at) VALUES ('post@example.com','Post','guest','free',1,'2025-01-01 00:00:00')",
+      "INSERT INTO users (email, full_name, role, tier, is_active, tags, created_at) VALUES ('post@example.com','Post','guest','free',1,'vip,beta','2025-01-01 00:00:00')",
     );
     assert.ok(Number((res as mysql.ResultSetHeader).insertId) > 100);
   },
