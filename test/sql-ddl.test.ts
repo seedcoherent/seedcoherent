@@ -95,6 +95,10 @@ test("mysql: ENUM/SET labels keep their original case", () => {
   assert.deepEqual(status.enumValues, ["Active", "Pending", "Cancelled"]);
   const tags = column(tbl(s, "public.t"), "tags");
   assert.deepEqual(tags.enumValues, ["Red", "Blue"]);
+  // SET shares the "enum" category but keeps udtName "set" so the generator
+  // emits a comma-joined subset rather than a single member.
+  assert.equal(tags.dataType, "enum");
+  assert.equal(tags.udtName, "set");
 });
 
 test("mysql: BOOLEAN alias and SERIAL are recognized", () => {

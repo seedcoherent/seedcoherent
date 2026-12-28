@@ -65,7 +65,6 @@ test("binary/text/json families", () => {
     "tinytext",
     "mediumtext",
     "longtext",
-    "set",
   ]) {
     assert.equal(cat(t), "text");
   }
@@ -93,6 +92,12 @@ test("spatial types categorize as geo", () => {
 
 test("enum labels win over the base type", () => {
   assert.equal(cat("enum", "enum('a','b')", ["a", "b"]), "enum");
+});
+
+test("SET categorizes as enum (labels present); udtName drives subset generation", () => {
+  // SET carries labels like ENUM, so it shares the "enum" category; infer.ts
+  // then uses udtName === "set" to emit a comma-joined subset.
+  assert.equal(cat("set", "set('a','b','c')", ["a", "b", "c"]), "enum");
 });
 
 test("parseEnumValues extracts labels, handles doubled quotes, ignores non-enums", () => {
@@ -206,6 +211,13 @@ test("introspectMysql builds tables, keys, enums, FKs, and checks", async () => 
         is_nullable: "YES",
       }),
       column({
+        table_name: "users",
+        column_name: "roles",
+        ordinal: 4,
+        data_type: "set",
+        column_type: "set('admin','member','guest')",
+      }),
+      column({
         table_name: "orders",
         column_name: "id",
         extra: "auto_increment",
@@ -284,6 +296,12 @@ test("introspectMysql builds tables, keys, enums, FKs, and checks", async () => 
   assert.equal(status.dataType, "enum");
   assert.deepEqual(status.enumValues, ["active", "inactive"]);
   assert.equal(status.nullable, true);
+  // SET shares the "enum" category but keeps udtName "set" so generation can
+  // emit a comma-joined subset rather than a single member.
+  const roles = users.columns.find((c) => c.name === "roles")!;
+  assert.equal(roles.dataType, "enum");
+  assert.equal(roles.udtName, "set");
+  assert.deepEqual(roles.enumValues, ["admin", "member", "guest"]);
 
   const orders = schema.tables.get("app.orders")!;
   assert.deepEqual(orders.foreignKeys, [
