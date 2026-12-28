@@ -4,6 +4,29 @@ All notable changes to `seedcoherent` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] — 2026-12-27
+
+### Added
+
+- **SQL Server spatial types.** `geometry` and `geography` columns are now filled
+  with valid geometry instead of being flagged `unsupported` (NULL'd, or rejected
+  on a NOT NULL column). This closes the last spatial gap behind the Postgres
+  (0.36–0.37) and MySQL (0.39) support, reusing the same `geo` category and WKT
+  generator so the inference layer stays dialect-agnostic (`src/infer.ts`,
+  `src/sqlserver-introspect.ts`).
+  - **Type-derived SRID.** SQL Server stores SRID per value, not per column, so
+    there is no schema SRID to introspect; it is derived from the type —
+    `geography` requires a valid geographic SRID (`4326`), `geometry` defaults to
+    the cartesian unknown SRID (`0`). The generated WKT is wrapped as
+    `geometry::STGeomFromText(wkt, srid)` / `geography::STGeomFromText(wkt, srid)`
+    — a plain `nvarchar` literal will not coerce — in both the live `--to` load
+    and the `--out`/`--print` script paths (`src/sqlserver-emit.ts`).
+  - **Always-valid shape.** SQL Server columns carry no subtype (always bare
+    `geometry`/`geography`), so the generator emits a plain `POINT`, which is
+    valid for `geography` too (avoiding its ring-orientation/validity rules). Both
+    coordinates are drawn from `[-90, 90]`, valid as cartesian and as lat/long in
+    either axis order.
+
 ## [0.40.0] — 2026-12-27
 
 ### Fixed

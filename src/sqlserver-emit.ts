@@ -26,9 +26,29 @@ function formatDate(d: Date): string {
   return d.toISOString().replace("T", " ").replace("Z", "");
 }
 
+/**
+ * The CLR spatial type a `geo` column is built as. SQL Server columns carry no
+ * subtype, so the raw udtName is exactly `geometry` or `geography`.
+ */
+const geomType = (col: ColumnInfo): "geography" | "geometry" =>
+  col.udtName?.toLowerCase() === "geography" ? "geography" : "geometry";
+
+/**
+ * SRID a spatial value is built with. SQL Server stores SRID per value (not per
+ * column), so it's derived from the type: geography requires a valid geographic
+ * SRID (4326); geometry defaults to the cartesian unknown SRID (0).
+ */
+const geomSrid = (col: ColumnInfo): number =>
+  geomType(col) === "geography" ? 4326 : 0;
+
 /** Format a JS value as a T-SQL literal (for --out/--print scripts). `N'...'` keeps unicode. */
-export function mssqlLiteral(v: unknown, _col: ColumnInfo): string {
+export function mssqlLiteral(v: unknown, col: ColumnInfo): string {
   if (v === null || v === undefined) return "NULL";
+  if (col.dataType === "geo") {
+    // The generator produces a WKT string; SQL Server needs it built into a
+    // geometry/geography CLR value — a plain nvarchar literal will not coerce.
+    return `${geomType(col)}::STGeomFromText('${escapeString(String(v))}', ${geomSrid(col)})`;
+  }
   if (typeof v === "boolean") return v ? "1" : "0";
   if (typeof v === "number") return String(v);
   if (typeof v === "bigint") return String(v);
@@ -262,7 +282,11 @@ export class MssqlSink implements RowSink {
     const tuples = rows.map((row) => {
       const ph = cols.map((c) => {
         params.push(toParam(row[c.name], c));
-        return `@p${params.length}`;
+        // A geo column binds its WKT string, then wraps it into a geometry/
+        // geography CLR value with the type's SRID; everything else binds plain.
+        return c.dataType === "geo"
+          ? `${geomType(c)}::STGeomFromText(@p${params.length}, ${geomSrid(c)})`
+          : `@p${params.length}`;
       });
       return `(${ph.join(", ")})`;
     });

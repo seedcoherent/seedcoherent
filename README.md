@@ -229,9 +229,10 @@ PKs, `uniqueidentifier`, …) is detailed under [Why it's different](#why-its-di
   alias, type affinity (with `DATETIME` / `BOOLEAN` / `JSON` hints honored), and
   `CHECK (x IN (...))` — the idiomatic stand-in for enums — are all understood.
   On SQL Server, `IDENTITY` PKs (seeded with `SET IDENTITY_INSERT` + a
-  `DBCC CHECKIDENT` reseed), `bit` booleans, `uniqueidentifier`, `datetime2`, and
-  `CHECK` constraints are understood; rows stream in as batched multi-row
-  `INSERT`s and `--on-conflict` renders a `MERGE`.
+  `DBCC CHECKIDENT` reseed), `bit` booleans, `uniqueidentifier`, `datetime2`,
+  spatial types (`geometry`/`geography`, built with `STGeomFromText` and a
+  type-derived SRID), and `CHECK` constraints are understood; rows stream in as
+  batched multi-row `INSERT`s and `--on-conflict` renders a `MERGE`.
 - **Zero install.** One `npx` command against any Postgres, MySQL, SQLite, or SQL
   Server database (SQLite needs no server — just a file).
 
